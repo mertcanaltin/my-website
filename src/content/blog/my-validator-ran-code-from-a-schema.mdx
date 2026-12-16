@@ -1,0 +1,127 @@
+---
+title: 'My Validator Ran Code From a Schema. Three Times.'
+description: >-
+  ata generates JavaScript from a JSON Schema. I had three bugs where the schema could run its own code. What happened, how I fixed them, and what building ahead of time changes.
+type: Blog
+pubDate: 'Dec 16 2026'
+tag: coding
+status: published
+preview: true
+heroImage: '/blog/my-validator-ran-code-from-a-schema.png'
+authors:
+  - name: Mert Can Altin
+    image: /authors/mertcanaltin.jpg
+    url: https://github.com/mertcanaltin
+  - name: John-David Dalton
+    image: /authors/jdalton.jpg
+    url: https://github.com/jdalton
+---
+
+I maintain ata-validator, a JSON Schema validator. In October and November I published three security advisories for the same kind of problem: a schema could run code in your process.
+
+All three are fixed. If you use ata, please use 1.63.3 or later.
+
+This was the first one, on 1.61.0:
+
+```js
+const { Validator } = require('ata-validator')
+
+new Validator({
+  type: 'number',
+  minimum: '0||(globalThis.ran=1)',
+}).validate(5)
+
+console.log(globalThis.ran) // 1
+```
+
+`minimum` should be a number. Here it is a string, and ata ran it as code.
+
+## Why this can happen
+
+ata reads your schema and writes a JavaScript function for it. For `minimum: 5` it writes something like `if (d < 5) return false`. Then it runs this text with `new Function`. This is why it is fast.
+
+But some parts of that text come from the schema. If I forget to check or escape one of them, the schema can write code.
+
+## 1. Numbers were not checked
+
+ata put the value of `minimum` into the code without checking that it is a number. `maxLength`, `minItems` and the other number keywords had the same problem.
+
+An automated scan of the repository found this one, and I confirmed it. Now all numbers go through one function, and it refuses everything that is not a finite number.
+
+Advisory: [GHSA-v28x-c863-6w44](https://github.com/ata-core/ata-validator/security/advisories/GHSA-v28x-c863-6w44), fixed in 1.62.0.
+
+## 2. An unknown type name
+
+JSON Schema has seven type names. If your schema had a different one, ata wrote it into the error code without escaping it:
+
+```js
+{ type: "x',y:(globalThis.ran=1),z:'" }
+```
+
+The quote closes the string, and the part after it runs.
+
+This code only runs when a document is not valid and ata builds the errors. If you test only with valid documents, you don't see it. I found it in a source audit of the project, 12 days after the first advisory.
+
+Advisory: [GHSA-p957-j677-wq3w](https://github.com/ata-core/ata-validator/security/advisories/GHSA-p957-j677-wq3w), fixed in 1.63.2.
+
+## 3. String.prototype.replace
+
+This time the property name was escaped. The problem was in the next step, where ata puts one piece of code into another:
+
+```js
+source.replace(marker, code)
+```
+
+`replace` does not use the second argument as plain text. It looks for `$&`, `` $` `` and `$'` inside it and changes them to parts of the original string. So a property name with `` $` `` could copy generated code into the middle of a string and break the quotes.
+
+You can see it without an attack. On 1.63.2, with a property named `a$&b` that has a `format`, the error path is:
+
+```
+/areturn falseb
+```
+
+It should be `/a$&b`. The `return false` in the middle comes from the generated code.
+
+The fix is to give `replace` a function. JavaScript does not look for these patterns in the result of a function:
+
+```js
+source.replace(marker, () => code)
+```
+
+If you write a code generator too, check your `.replace()` calls.
+
+Advisory: [GHSA-78vx-rhc3-v6mw](https://github.com/ata-core/ata-validator/security/advisories/GHSA-78vx-rhc3-v6mw), fixed in 1.63.3.
+
+## Does AOT fix this?
+
+ata can also generate the code in your build:
+
+```bash
+npx ata build schemas/user.json --out-dir generated
+```
+
+The output is a normal JavaScript file. It has no imports, no `eval` and no `new Function`.
+
+But AOT alone does not fix these bugs. I built the first schema with 1.61.0, and the output file had `globalThis.ran=1` in it. When I imported the file and called it, the code ran. The other two bugs also reached the built files. On 1.66.2, `ata build` skips this schema and does not write a file.
+
+AOT still helps in three ways:
+
+- The generated code is a file, so you can read it and review it in a pull request.
+- Your app does not need `new Function` in production. You can turn it off with `node --disallow-code-generation-from-strings app.js`.
+- The schema is fixed at build time, so a user cannot send a new schema to the generator.
+
+## If you did not write the schema
+
+For all three bugs, the attacker has to control the schema. A bad document is not enough. If you write all your schemas yourself, these bugs did not affect you.
+
+Sometimes the schema comes from another place: an MCP server, a customer, an OpenAPI file from another company. For these, please use the interpreter:
+
+```js
+new Validator(schema, { engine: 'interpreter' })
+```
+
+It does not generate code. It is slower, but the validation result is the same.
+
+## About the "Uses eval" alert
+
+Socket shows a ["Uses eval"](https://socket.dev/alerts/usesEval) alert for packages with dynamic code execution. ata still has `new Function` in it, so I think this alert is fair for ata. It does not mean the package is malware. It means you should check where the code comes from, and in ata it comes from your schema.

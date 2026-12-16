@@ -7,6 +7,7 @@ interface Props {
 	title: string;
 	description: string;
 	image?: string;
+	noindex?: boolean;
 }
 
 // Astro hands an MDX page its frontmatter as a single `frontmatter` prop,
@@ -19,7 +20,7 @@ const image = typeof props.image === 'string' ? props.image : undefined;
 <!doctype html>
 <html lang="en">
 	<head>
-		<BaseHead title={title} description={description} image={image} />
+		<BaseHead title={title} description={description} image={image} noindex={props.noindex} />
 	</head>
 	<body>
 		<Header />

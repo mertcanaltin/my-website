@@ -12,6 +12,11 @@ const blog = defineCollection({
     pubDate: z.coerce.date(),
     updatedDate: z.coerce.date().optional(),
     heroImage: z.string().optional(),
+    // A preview has a page but is not listed, not in RSS or the sitemap, and noindex
+    preview: z.boolean().optional(),
+    authors: z
+      .array(z.object({ name: z.string(), image: z.string(), url: z.string() }))
+      .optional(),
   }),
 });
 
