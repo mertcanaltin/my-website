@@ -1,7 +1,7 @@
 ---
 title: 'My Validator Ran Code From a Schema. Three Times.'
 description: >-
-  ata generates JavaScript from a JSON Schema. I had three bugs where the schema could run its own code. What happened, how I fixed them, and what building ahead of time changes.
+  ata generates JavaScript from a JSON Schema. Three times I had a bug where the schema could run its own code. What happened, how I test for it now, and what building ahead of time changes.
 type: Blog
 pubDate: 'Dec 16 2026'
 tag: coding
@@ -60,7 +60,7 @@ JSON Schema has seven type names. If your schema had a different one, ata wrote 
 
 The quote closes the string, and the part after it runs.
 
-This code only runs when a document is not valid and ata builds the errors. If you test only with valid documents, you don't see it. I found it in a source audit of the project, 12 days after the first advisory.
+This code only runs when a document is not valid and ata builds the errors. If you test only with valid documents, you don't see it. It came from an AI-assisted audit of the source code, and I published it 12 days after the first advisory.
 
 Advisory: [GHSA-p957-j677-wq3w](https://github.com/ata-core/ata-validator/security/advisories/GHSA-p957-j677-wq3w), fixed in 1.63.2.
 
@@ -74,7 +74,15 @@ source.replace(marker, code)
 
 `replace` does not use the second argument as plain text. It looks for `$&`, `` $` `` and `$'` inside it and changes them to parts of the original string. So a property name with `` $` `` could copy generated code into the middle of a string and break the quotes.
 
-You can see it without an attack. On 1.63.2, with a property named `a$&b` that has a `format`, the error path is:
+Nobody attacked anything here. A normal schema showed the problem. The Apollo Router schema on SchemaStore has a regex in a description, written in backticks:
+
+```
+`^[ a-zA-Z0-9.@/_\-]{1,60}$`
+```
+
+The regex ends with `$` and then the backtick closes it, so the text has `` $` `` in it. On 1.63.2, one of the module writers in ata (`ata-validator/ir`) wrote a file for this schema that was not valid JavaScript. The main code generator had the same mistake with property names, and there, with the right quotes in the name, it could run code.
+
+You can see a small version of it. On 1.63.2, with a property named `a$&b` that has a `format`, the error path is:
 
 ```
 /areturn falseb
@@ -92,6 +100,16 @@ If you write a code generator too, check your `.replace()` calls.
 
 Advisory: [GHSA-78vx-rhc3-v6mw](https://github.com/ata-core/ata-validator/security/advisories/GHSA-78vx-rhc3-v6mw), fixed in 1.63.3.
 
+## How I test for it now
+
+After three bugs, checking the code by eye is not enough for me. So there is a test that does not look for one specific bug.
+
+It takes a schema and puts a difficult text in it, for example `` $` ``, `$&` or a quote with code after it. Then it makes a copy of the same schema with a plain text in the same place. ata has to give the same answer for both: same result, same errors, same output. If the difficult text changes anything, ata used it as code somewhere, and the test fails.
+
+Today it has 957 schemas and runs them through 16 ways to use ata, with the built files and the interpreter too. If I run it on the code before the third fix, it fails. After the fix, it passes. The test is [in the repository](https://github.com/ata-core/ata-validator/blob/master/tests/test_schema_text_twin.mjs).
+
+This does not prove that there is no fourth bug. It only covers the texts and schemas I put in it. If you find something, please [report it privately](https://github.com/ata-core/ata-validator/security/policy).
+
 ## Does AOT fix this?
 
 ata can also generate the code in your build:
@@ -102,7 +120,7 @@ npx ata build schemas/user.json --out-dir generated
 
 The output is a normal JavaScript file. It has no imports, no `eval` and no `new Function`.
 
-But AOT alone does not fix these bugs. I built the first schema with 1.61.0, and the output file had `globalThis.ran=1` in it. When I imported the file and called it, the code ran. The other two bugs also reached the built files. On 1.66.2, `ata build` skips this schema and does not write a file.
+But AOT alone does not fix these bugs. I built the first schema with 1.61.0, and the output file had `globalThis.ran=1` in it. When I imported the file and called it, the code ran. The other two bugs changed the built files too. For the second one, the text from the schema was in the file as code, but in my test that line did not run. On 1.66.2, `ata build` skips this schema and does not write a file.
 
 AOT still helps in three ways:
 
