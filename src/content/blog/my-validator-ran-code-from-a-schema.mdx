@@ -120,7 +120,7 @@ npx ata build schemas/user.json --out-dir generated
 
 The output is a normal JavaScript file. It has no imports, no `eval` and no `new Function`.
 
-But AOT alone does not fix these bugs. I built the first schema with 1.61.0, and the output file had `globalThis.ran=1` in it. When I imported the file and called it, the code ran. The other two bugs changed the built files too. For the second one, the text from the schema was in the file as code, but in my test that line did not run. On 1.66.2, `ata build` skips this schema and does not write a file.
+But AOT alone does not fix these bugs. I built the first schema with 1.61.0, and the output file had `globalThis.ran=1` in it. When I imported the file and called it, the code ran. The other two bugs changed the built files too. For the second one, the text from the schema was in the file as code, but in my test that line did not run. On 1.66.2, `ata build` skips the first schema and does not write a file.
 
 AOT still helps in three ways:
 
@@ -130,7 +130,7 @@ AOT still helps in three ways:
 
 ## If you did not write the schema
 
-For all three bugs, the attacker has to control the schema. A bad document is not enough. If you write all your schemas yourself, these bugs did not affect you.
+For all three bugs, the attacker has to control the schema. A bad document is not enough. If you write all your schemas yourself, nobody could use these bugs to run code in your app.
 
 Sometimes the schema comes from another place: an MCP server, a customer, an OpenAPI file from another company. For these, please use the interpreter:
 
