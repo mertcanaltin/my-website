@@ -145,3 +145,5 @@ It does not generate code. It is slower, but the validation result is the same.
 Socket shows a ["Uses eval"](https://socket.dev/alerts/usesEval) alert for packages with dynamic code execution. ata still has `new Function` in it, so I think this alert is fair for ata. It does not mean the package is malware. It means you should check where the code comes from, and in ata it comes from your schema.
 
 Security people call a place like `new Function` an eval sink, or an injection sink: text goes in, and it runs as code. In a big ecosystem with many packages and many places where schemas come from, it is hard to keep every input safe. So I think the safe way is to keep the sink out of production: generate the code at build time with `ata build`, or use the interpreter, which does not generate code.
+
+Thanks to John-David Dalton and the Socket team for reading a draft of this post and for the point about eval sinks.
